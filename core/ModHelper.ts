@@ -12,6 +12,7 @@ import ModLoader from "./ModLoader";
 import { ModMetaDataType } from "./ModInfo";
 import { tagFromPrefix, isValidTag } from "../helper/ModTag";
 import type { ModTag } from "../helper/ModTag";
+import { normalizeGroupName } from "../helper/ModGroup";
 
 class ImageBase64 {
     private base64WithHeader: string = "";
@@ -56,6 +57,10 @@ class ModData {
     // Tag phân loại mod (character/skin/weapon/effect/accessory), lưu
     // trong mod.json. Tag lạ/mất thì đoán theo tiền tố tên thư mục.
     public tag: ModTag = 'character';
+    // Nhóm mod tự đặt tên (SFW/NSFW/Bikini...), lưu trong mod.json.
+    // '' = chưa vào nhóm. Chỉ hiện theo nhóm ở tag Character/Skin;
+    // tag khác vẫn giữ tên nhóm đã lưu.
+    public group: string = '';
     // Thời gian thêm mod vào kho (ms từ epoch) — dùng để sắp xếp theo thời
     // gian. Lấy theo GIỜ TẠO thư mục (birthtime), không lấy giờ sửa cuối:
     // app tự ghi lại mod.json lúc tải mod (khi file thiếu trường) nên giờ
@@ -145,6 +150,7 @@ class ModData {
         );
         modData.pinned = !!json.pinned;
         modData.tag = isValidTag(json.tag) ? json.tag : tagFromPrefix(json.name);
+        modData.group = normalizeGroupName(json.group);
         return modData;
     }
     public toJson(): any {
@@ -156,7 +162,8 @@ class ModData {
             preview: this.preview,
             hotkeys: this.hotkeys,
             pinned: this.pinned,
-            tag: this.tag
+            tag: this.tag,
+            group: this.group
         };
     }
     public static fromModInfo(modInfo: ModInfo): ModData {
@@ -173,6 +180,7 @@ class ModData {
         modData.pinned = !!modInfo.metaData.get('pinned');
         const tag = modInfo.metaData.get<string>('tag');
         modData.tag = isValidTag(tag) ? tag : tagFromPrefix(modInfo.modName);
+        modData.group = normalizeGroupName(modInfo.metaData.get('group'));
 
         ModData.handlePreview(modData, modInfo);
         return modData;
@@ -195,6 +203,7 @@ class ModData {
         modData.id = modInfo.id;
         modData.pinned = !!meta.pinned;
         modData.tag = isValidTag(meta.tag) ? meta.tag : tagFromPrefix(modInfo.modName);
+        modData.group = normalizeGroupName(meta.group);
         // Giá trị dự phòng: giờ sửa thư mục đã nằm sẵn trong cache (dùng
         // để kiểm tra mod có đổi không). ModLoader sẽ ghi đè bằng giờ tạo
         // thư mục thật (lấy lúc kiểm tra cache, không tốn thêm lần đọc đĩa).
@@ -261,6 +270,7 @@ class ModData {
         newModData.index = this.index;
         newModData.pinned = this.pinned;
         newModData.tag = this.tag;
+        newModData.group = this.group;
 
         return newModData;
     }
@@ -362,6 +372,7 @@ class ModData {
         this.preview = newModData.preview;
         this.hotkeys = newModData.hotkeys;
         this.tag = newModData.tag;
+        this.group = normalizeGroupName(newModData.group);
 
         this.oldPreview = "";
         this.modPreviewBase64WithHeader.clear();

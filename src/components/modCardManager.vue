@@ -35,9 +35,22 @@
                      Ký tự '|' không thể có trong tên thư mục Windows nên
                      cặp key không thể nhầm lẫn. DOM id của thẻ + map bôi
                      đen dùng cùng key này (xem modCard.vue + marquee). -->
-                <modCard v-for="mod in windowMods" :key="mod.id + '|' + mod.name" :modRef="mod" :lazyLoad=true
-                    :compactMode="compactMode" :cardWidth="effectiveCardWidth" :cardLayout="cardLayout" :fullImage="fullImage"
-                    :ref="setModCardRef(mod.id + '|' + mod.name)" />
+                <!-- Lưới vẽ theo hàng: hàng tên nhóm (chỉ khi có nhóm)
+                     + hàng thẻ. Mod chưa nhóm không có hàng tên nên
+                     khung nhìn không nhóm nào trông y hệt lưới cũ. -->
+                <template v-for="row in windowRows" :key="row.key">
+                    <div v-if="row.type === 'heading'" class="mod-group-heading"
+                        :style="{ paddingLeft: gridSideGap + 'px', paddingRight: gridSideGap + 'px' }">
+                        <span class="mod-group-name">{{ row.name }}</span>
+                        <span class="mod-group-count">{{ row.count }}</span>
+                        <span class="mod-group-line"></span>
+                    </div>
+                    <div v-else class="mod-row">
+                        <modCard v-for="mod in row.mods" :key="mod.id + '|' + mod.name" :modRef="mod" :lazyLoad=true
+                            :compactMode="compactMode" :cardWidth="effectiveCardWidth" :cardLayout="cardLayout" :fullImage="fullImage"
+                            :ref="setModCardRef(mod.id + '|' + mod.name)" />
+                    </div>
+                </template>
                 <!-- Lưới lọc ra 0 mod thì hiện chữ + nút xóa bộ lọc thay
                      vì để trống trơn (Đạt dặn 21/11). Chỉ hiện sau khi
                      đã tải xong danh sách (modsLoaded) để lúc mở app
@@ -69,7 +82,8 @@ import { Tween, Group } from "@tweenjs/tween.js";
 import IManager, { g_data_vue } from '../../electron/IManager';
 import { g_config_vue, g_temp_vue } from '../../electron/IManager';
 import { EventType, EventSystem } from '../../helper/EventSystem';
-import { computeWindow, CARD_GAP, OVERSCAN_ROWS, rangeCheckedWidth, computeFillLayout } from './modWindowing.js';
+import { computeRowWindow, buildDisplayRows, GROUP_HEADING_HEIGHT, CARD_GAP, OVERSCAN_ROWS, rangeCheckedWidth, computeFillLayout } from './modWindowing.js';
+import { buildModGroupSections, cleanKnownGroups } from '../../helper/ModGroup';
 import { selectedModIdSet, setSelectedModIdsExclusive, getModTag, toggleModsInOrder, toggleBatchMods } from '../../helper/SelectedMods';
 import { MOD_TAGS, normalizeTypeFilter } from '../../helper/ModTag';
 
@@ -250,32 +264,55 @@ const filteredMods = computed(() => {
     });
 });
 
-// Whenever the filtered list changes (filter, search, reload), recompute the
-// mounted rows right away: the old window range may point past the end of a
-// much shorter list, which would briefly show a blank grid with stale padding.
-watch(filteredMods, () => {
-    updateWindow();
+//-==================== nhóm mod (15/12/2026) ====================//
+// Nhóm tự đặt tên (SFW/NSFW/Bikini) chỉ hiện khi đang xem 1 nhân vật
+// cụ thể và lọc tag Character, Skin hoặc tất cả loại (Đạt chốt thêm
+// 31/12/2026: lọc tất cả loại là mặc định, không hiện nhóm thì gắn
+// nhóm xong tưởng tính năng hỏng). Xem Tất cả/Đã chọn thì mod nhiều
+// nhân vật trộn nhau, gom theo tên nhóm sẽ kéo mod của nhân vật khác
+// lại chung một chỗ nên giữ lưới cũ; lọc Weapon/Effect/Accessory
+// cũng giữ lưới cũ vì mod các loại đó không xếp nhóm được. Lọc tất
+// cả loại: mod Character/Skin đã gắn nhóm gom theo nhóm, mod loại
+// khác nằm ở đoạn chưa nhóm như cũ.
+// Mod chưa nhóm hiện trước như cũ, rồi từng nhóm dưới 1 dòng tên.
+// Thứ tự heading theo bộ tên nhóm riêng của nhân vật đang xem: chỉ
+// lấy tên nhóm trên các mod đang lọc của nhân vật đó (mỗi nhân vật
+// một bộ tên riêng, Đạt chốt 31/12/2026), thứ tự xuất hiện đầu tiên.
+const knownGroups = computed(() => cleanKnownGroups(
+    filteredMods.value.map(mod => mod.group || ''),
+));
+const groupingEnabled = computed(() => {
+    const type = typeFilter.value;
+    if (type !== 'all' && type !== 'character' && type !== 'skin') return false;
+    const keyword = (searchText.value || '').trim().toLowerCase();
+    if (keyword !== '') {
+        const characterNames = (g_data_vue.characterList && g_data_vue.characterList.value) || [];
+        return characterNames.filter(name => name && name.toLowerCase().startsWith(keyword)).length === 1;
+    }
+    const character = currentCharacter.value;
+    return !!character && character !== 'all' && character !== 'selected';
 });
+const displaySections = computed(() => buildModGroupSections(
+    filteredMods.value, knownGroups.value, getModTag, groupingEnabled.value,
+));
+// Thứ tự hiển thị thật (đã gom nhóm) — nhảy tới mod mới dùng thứ tự này.
+const displayMods = computed(() => displaySections.value.flatMap(section => section.mods));
 
-// Mounted slice of filteredMods: [windowRange.start, windowRange.end).
+// Chiều cao hàng thẻ hiện tại (đổi theo phóng to + hiệu ứng gọn/thường).
+const currentRowHeight = ref(0);
+// Mounted slice of displayRows: [windowRange.start, windowRange.end).
 const windowRange = reactive({ start: 0, end: 0 });
 const windowPaddingTop = ref(0);
 const windowPaddingBottom = ref(0);
-const windowMods = computed(() => filteredMods.value.slice(windowRange.start, windowRange.end));
 
 const scrollViewRef = useTemplateRef('scrollViewRef');
 let windowRaf = 0;
 let windowResizeObserver = null;
 
 function readRowHeight() {
-    // The grid row height animates during compact-mode transitions; read the
-    // live value so the padding stays in sync with the rows.
-    const el = modContainerRef.value;
-    if (el) {
-        const parsed = parseFloat(getComputedStyle(el).gridAutoRows);
-        if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return props.compactMode ? 150 : 350;
+    // Chiều cao hàng thẻ đang chạy (hiệu ứng gọn/thường cập nhật dần
+    // vào currentRowHeight) để đệm vẽ từng phần khớp hàng thật.
+    return currentRowHeight.value || targetRowHeight();
 }
 
 function scheduleWindowUpdate() {
@@ -326,39 +363,54 @@ const containerStyle = computed(() => {
         marginTop: gridSideGap.value + 'px',
         marginBottom: gridSideGap.value + 'px',
         '--card-width': effectiveCardWidth.value + 'px',
+        '--mod-row-height': readRowHeight() + 'px',
     };
+});
+
+// Hàng hiển thị thật (tên nhóm + thẻ) — khai sau gridLayout vì số cột
+// quyết định cách cắt hàng; watch đánh giá ngay lúc setup nên để trước
+// gridLayout sẽ trúng vùng chết (TDZ) làm cả lưới không gắn được.
+const displayRows = computed(() => buildDisplayRows(
+    displaySections.value,
+    gridLayout.value.columns,
+    currentRowHeight.value || targetRowHeight(),
+    GROUP_HEADING_HEIGHT,
+));
+const windowRows = computed(() => displayRows.value.slice(windowRange.start, windowRange.end));
+
+// Whenever the filtered list changes (filter, search, reload), recompute the
+// mounted rows right away: the old window range may point past the end of a
+// much shorter list, which would briefly show a blank grid with stale padding.
+watch(displayRows, () => {
+    updateWindow();
 });
 
 function updateWindow() {
     const container = modContainerRef.value;
     const scrollView = scrollViewRef.value;
     if (!container || !scrollView) return;
-    const list = filteredMods.value;
+    const rows = displayRows.value;
     // Đo rộng khung trước để tính rộng thẻ lấp đầy (gridLayout); số cột
     // lấy từ gridLayout cho khớp số cột CSS đang xếp (xem ghi chú ở
     // gridLayout — không tính lại từ rộng đã kéo).
     containerWidth.value = container.clientWidth;
-    const columns = gridLayout.value.columns;
     // Rộng thẻ có thể vừa đổi theo cỡ khung (kéo vừa đủ) — đồng bộ chiều
     // cao hàng theo rộng mới, trừ lúc đang chạy hiệu ứng gọn/thường (để
     // hiệu ứng tự chạy hết, không giật).
     if (!isAnimating) syncRowHeight();
-    const rowHeight = readRowHeight();
     const viewRect = scrollView.getBoundingClientRect();
     const contRect = container.getBoundingClientRect();
     const scrollOffset = Math.max(0, viewRect.top - contRect.top);
-    const win = computeWindow({
-        itemCount: list.length,
-        columns,
-        rowHeight,
+    const win = computeRowWindow({
+        rows,
         gap: CARD_GAP,
         scrollOffset,
         viewportHeight: scrollView.clientHeight,
         overscanRows: OVERSCAN_ROWS,
     });
-    if (win.startIndex !== windowRange.start || win.endIndex !== windowRange.end) {
-        windowRange.start = win.startIndex;
-        windowRange.end = win.endIndex;
+    if (win.startRow !== windowRange.start || win.endRow !== windowRange.end) {
+        windowRange.start = win.startRow;
+        windowRange.end = win.endRow;
         // Newly mounted cards need IntersectionObserver observation so their
         // preview images lazy-load as before.
         nextTick(() => observeMods());
@@ -576,7 +628,7 @@ EventSystem.on(EventType.jumpToMod, async ({ modName, character }) => {
     // dùng được làm khóa qua ranh giới lưu/tải lại.
     let index = -1;
     for (let i = 0; i < 20; i++) {
-        index = filteredMods.value.findIndex((m) => m.name === modName);
+        index = displayMods.value.findIndex((m) => m.name === modName);
         if (index !== -1) break;
         await new Promise((r) => setTimeout(r, 100));
     }
@@ -587,11 +639,13 @@ EventSystem.on(EventType.jumpToMod, async ({ modName, character }) => {
     // cao lăn có thể còn cũ) rồi mới tính vị trí lăn.
     await nextTick();
     updateWindow();
-    const columns = gridLayout.value.columns;
-    if (columns < 1) return;
-    const row = Math.floor(index / columns);
     const rowHeight = readRowHeight();
-    const rowTop = gridSideGap.value + row * (rowHeight + CARD_GAP);
+    // Vị trí hàng chứa mod trong thứ tự hiển thị (có hàng tên nhóm).
+    let rowTop = gridSideGap.value;
+    for (const row of displayRows.value) {
+        if (row.type === 'cards' && row.mods.some((m) => m.name === modName)) break;
+        rowTop += row.height + CARD_GAP;
+    }
     const maxScroll = Math.max(0, scrollView.scrollHeight - scrollView.clientHeight);
     scrollView.scrollTop = Math.min(maxScroll, Math.max(0, rowTop + rowHeight / 2 - scrollView.clientHeight / 2));
 });
@@ -633,8 +687,7 @@ function targetRowHeight() {
 
 // Đặt chiều cao hàng ngay (lúc đổi mức phóng to).
 function syncRowHeight() {
-    const el = modContainerRef.value;
-    if (el) el.style.gridAutoRows = `${targetRowHeight()}px`;
+    currentRowHeight.value = targetRowHeight();
 }
 
 let isAnimating = false;
@@ -654,7 +707,7 @@ watch(() => props.compactMode, () => {
     if (from === to) return;
     const tween = new Tween({ height: from }).to({ height: to }, 200)
         .onUpdate((object) => {
-            el.style.gridAutoRows = `${object.height}px`;
+            currentRowHeight.value = object.height;
             // Row height is animating: keep the windowing padding in sync.
             updateWindow();
         })
@@ -956,38 +1009,70 @@ defineExpose({
     width: 100%;
     height: fit-content;
     position: relative;
-    display: grid;
-    /* grid-column: span 4;
-    grid-column-start: span 4; */
-    grid-column-end: auto;
-    grid-template-columns: repeat(auto-fill, var(--card-width, 350px));
-    grid-row-end: auto;
-    grid-auto-rows: calc(var(--card-width, 350px) * 280 / 350);
+    /* Lưới vẽ theo hàng (15/12/2026): hàng tên nhóm + hàng thẻ xếp
+       dọc, khe 12px giữa mọi hàng như khe lưới cũ. */
+    display: flex;
+    flex-direction: column;
     gap: 12px;
-    /* Căn giữa khối thẻ: chiều rộng vùng hiển thị hiếm khi chia hết cho
-       (rộng thẻ + khe) nên luôn thừa một khoảng; để start thì khoảng
-       thừa dồn hết sang phải thành vệt đen (Đạt thấy ở toàn màn hình
-       19/11), center thì chia đều 2 bên. */
-    justify-content: center;
-    justify-items: center;
     min-height: 500px;
-
-    /* Only the row height animates (compact mode). The windowing padding
-    must change instantly when scrolling, so it is kept out of the
-    transition — `all` would make it lag 0.5s behind every scroll. */
-    transition: grid-auto-rows 0.5s;
+    box-sizing: border-box;
 }
 
-/* Kiểu dọc: hàng cao = rộng × 1.4 như cũ. */
-#mod-container[data-layout="vertical"] {
+/* Một hàng thẻ: lưới cột như lưới cũ (rộng thẻ theo mức phóng to,
+   căn giữa khối thẻ, khoảng thừa chia đều 2 bên). */
+.mod-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--card-width, 350px));
+    grid-auto-rows: var(--mod-row-height, calc(var(--card-width, 350px) * 280 / 350));
+    gap: 12px;
+    justify-content: center;
+    justify-items: center;
+    width: 100%;
+}
+
+/* Kiểu dọc: hàng cao = rộng × 1.4 như cũ (qua --mod-row-height). */
+#mod-container[data-layout="vertical"] .mod-row {
     grid-template-columns: repeat(auto-fill, var(--card-width, 250px));
-    grid-auto-rows: calc(var(--card-width, 250px) * 1.4);
+}
+
+/* Dòng tên nhóm: chỉ tên + số mod + đường kẻ mờ, không khung viền
+   (Đạt chốt 15/12). Cao 34px phải khớp GROUP_HEADING_HEIGHT trong
+   modWindowing.js. Lề trái/phải đặt theo khe cân lưới (gridSideGap)
+   để tên thẳng hàng với thẻ đầu tiên. */
+.mod-group-heading {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+    user-select: none;
+}
+.mod-group-name {
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--s-color-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mod-group-count {
+    font-size: 13px;
+    line-height: 1;
+    color: var(--s-color-on-surface-variant);
+}
+.mod-group-line {
+    flex: 1;
+    min-width: 24px;
+    border-top: 1px solid var(--s-color-outline-variant);
+    opacity: 0.55;
 }
 
 /* Màn hình trống khi lọc ra 0 mod: chữ + nút xóa bộ lọc, chiếm hết
    1 hàng lưới, căn giữa. */
 .empty-state {
-    grid-column: 1 / -1;
+    width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;

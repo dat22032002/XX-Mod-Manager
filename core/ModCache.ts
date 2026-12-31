@@ -232,6 +232,12 @@ class ModCache {
         if (!entry.meta || !isValidTag(entry.meta.tag)) {
             return { valid: false, birthtimeMs: 0 };
         }
+        // Bản nhớ từ trước khi có nhóm mod (không có trường group dạng
+        // chữ): coi như cũ, quét mới để ghi trường group vào mod.json
+        // (như tag trước đây).
+        if (typeof entry.meta.group !== 'string') {
+            return { valid: false, birthtimeMs: 0 };
+        }
         try {
             const folderStat = await fs.promises.stat(entry.location);
             const birthtimeMs = folderStat.birthtimeMs || 0;

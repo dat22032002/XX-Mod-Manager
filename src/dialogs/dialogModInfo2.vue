@@ -134,6 +134,32 @@
               </div>
             </div>
 
+            <!-- -nhóm mod (15/12/2026): chỉ hiện khi tag Character
+                 hoặc Skin. Gõ tên nhóm tự đặt (SFW/NSFW/Bikini) hoặc
+                 chọn tên đã có ở nút mũi tên; để trống = không nhóm.
+                 Tag khác thì hàng này ẩn, tên nhóm đã lưu vẫn giữ. -->
+            <div class="OO-setting-bar" id="edit-mod-group-row" v-if="isGroupableTag(tempModInfo.tag)">
+              <h3> {{ $t('editDialog.mod-info-group') }} </h3>
+              <s-text-field :value="tempModInfo.group" @input="tempModInfo.group = $event.target.value"
+                :placeholder="$t('editDialog.mod-info-group-placeholder')"
+                style="right: 52px;" id="edit-mod-group" />
+              <s-popup id="group-picker-popup" ref="groupPopupRef"
+                style="--z-index: 10; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); z-index: 10;">
+                <s-icon-button slot="trigger" class="OO-icon-button" id="group-picker-button"
+                  style="margin: 0; border: 5px solid var(--s-color-surface-container-high); transform: scale(1);">
+                  <s-icon type="chevron_down"></s-icon>
+                </s-icon-button>
+                <div class="OO-box OO-shade-box character-picker-list">
+                  <div class="character-picker-item" :class="{ current: !tempModInfo.group }"
+                    @click="selectGroup('')">{{ $t('editDialog.batch-clear-group') }}</div>
+                  <div v-for="name in knownGroupsList" :key="name" class="character-picker-item"
+                    :class="{ current: name === tempModInfo.group }" :title="name" @click="selectGroup(name)">
+                    {{ name }}
+                  </div>
+                </div>
+              </s-popup>
+            </div>
+
             <!-- -mod快捷键 -->
             <div class="OO-setting-bar">
               <h3> {{ $t('editDialog.mod-info-hotkeys') }} </h3>
@@ -248,7 +274,7 @@ import { ref } from 'vue';
 import { defineProps, defineEmits, onMounted, onUnmounted, computed, watch, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import IManager from '../../electron/IManager';
-import { g_data_vue } from '../../electron/IManager';
+import { g_data_vue, g_config_vue } from '../../electron/IManager';
 import fsProxy from '../../electron/fsProxy';
 import { snack } from '../../helper/SnackHelper';
 import DialogTemplate from './dialogTemplate.vue';
@@ -257,6 +283,7 @@ import chipRadioBar from '../components/chipRadioBar.vue';
 import { ModData } from '../../core/ModHelper';
 import { TranslatedText } from '../../helper/Language';
 import { MOD_TAGS, isValidTag } from '../../helper/ModTag';
+import { canonicalGroupName, groupNamesForCharacter, isGroupableTag } from '../../helper/ModGroup';
 import { EventType, EventSystem } from '../../helper/EventSystem';
 const iManager = new IManager();
 
@@ -426,6 +453,25 @@ function selectCharacter(name) {
   if (characterPopupRef.value) characterPopupRef.value.dismiss();
 }
 
+//-==================== chọn nhóm có sẵn ====================//
+// Mỗi nhân vật một bộ tên nhóm riêng (Đạt chốt 31/12/2026): gợi ý chỉ
+// hiện tên nhóm đang dùng trên các mod của nhân vật đang chọn trong
+// hộp, không tính chung mọi nhân vật. Danh sách mod không phải
+// reactive nên làm mới mỗi lần mở hộp + mỗi khi đổi nhân vật trong hộp.
+const knownGroupsList = ref([]);
+const groupPopupRef = useTemplateRef('groupPopupRef');
+function refreshKnownGroups() {
+  knownGroupsList.value = groupNamesForCharacter(
+    iManager.data.modList,
+    tempModInfo.value.character,
+  );
+}
+watch(() => tempModInfo.value.character, () => refreshKnownGroups());
+function selectGroup(name) {
+  tempModInfo.value.group = name;
+  if (groupPopupRef.value) groupPopupRef.value.dismiss();
+}
+
 const handleHotkeyInput = (hotkey, value) => {
   //debug
   console.log(`input hot key`, hotkey, value, `to`, tempModInfo.value.id);
@@ -507,6 +553,13 @@ const handleSave = async () => {
   // lưu thành công (xem cuối hàm).
   savePending = true;
   try {
+    // Chuẩn hóa tên nhóm trước khi so sánh/lưu: cắt khoảng trắng thừa,
+    // trùng tên đã có (khác hoa/thường) thì dùng lại cách viết cũ.
+    // Tag không xếp nhóm thì giữ nguyên tên nhóm đã lưu.
+    if (isGroupableTag(tempModInfo.value.tag)) {
+      refreshKnownGroups();
+      tempModInfo.value.group = canonicalGroupName(tempModInfo.value.group, knownGroupsList.value);
+    }
     const ifEqual = props.mod.equals(tempModInfo.value);
     console.log('saved', saved, `equals`, ifEqual);
     // 保存修改的 mod 信息
@@ -742,6 +795,7 @@ onMounted(() => {
   // 监听 dialog 的 show 事件，再同步一次 tempModInfo
   editModInfoDialog.value.$el.addEventListener('show', async () => {
     tempModInfo.value = props.mod.copy();
+    refreshKnownGroups();
     // Mod MỚI (vừa nhập vào) hay mod đã có — cờ do luồng nhập đặt.
     isNewMod = iManager.temp.editingNewMod === true;
     // Trạng thái xóa-mod-mới cho lần mở này (tên + đường dẫn chụp ở

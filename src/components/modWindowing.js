@@ -136,3 +136,96 @@ export function computeFillLayout(containerWidth, nominalWidth, layout, gap = CA
     candidates.sort((a, b) => Math.abs(a.width - nominalWidth) - Math.abs(b.width - nominalWidth));
     return { ...candidates[0], filled: true };
 }
+
+//-==================== hàng nhóm mod (15/12/2026) ====================//
+// Lưới giờ vẽ theo HÀNG: hàng tên nhóm (cao cố định, chiếm hết chiều
+// ngang) + hàng thẻ. Mod chưa nhóm không có hàng tên — khung nhìn
+// không nhóm nào thì chỉ toàn hàng thẻ, y hệt lưới cũ. Toán ở đây vẫn
+// thuần số/chuỗi để kiểm tra không cần trình duyệt.
+
+// Cao của dòng tên nhóm (chữ + khoảng thở). Phải khớp CSS
+// .mod-group-heading trong modCardManager.vue.
+export const GROUP_HEADING_HEIGHT = 34;
+
+/**
+ * Biến các đoạn hiển thị (helper/ModGroup buildModGroupSections) thành
+ * hàng để vẽ từng phần: đoạn có tên thì 1 hàng tên nhóm trước, rồi các
+ * hàng thẻ cắt theo số cột. Mỗi hàng: { key, type, name, count, mods,
+ * height } — hàng tên nhóm mods rỗng, count là số mod của nhóm (số
+ * đang hiện sau lọc).
+ */
+export function buildDisplayRows(sections, columns, rowHeight, headingHeight = GROUP_HEADING_HEIGHT) {
+    const safeColumns = Math.max(1, Math.floor(columns) || 1);
+    const rows = [];
+    for (const section of sections || []) {
+        if (!section || !section.mods || section.mods.length === 0) continue;
+        if (section.name) {
+            rows.push({
+                key: `group-heading:${section.name.toLowerCase()}`,
+                type: 'heading',
+                name: section.name,
+                count: section.mods.length,
+                mods: [],
+                height: headingHeight,
+            });
+        }
+        for (let i = 0; i < section.mods.length; i += safeColumns) {
+            const mods = section.mods.slice(i, i + safeColumns);
+            rows.push({
+                key: `cards:${section.name.toLowerCase()}:${i}`,
+                type: 'cards',
+                name: section.name || '',
+                count: mods.length,
+                mods,
+                height: rowHeight,
+            });
+        }
+    }
+    return rows;
+}
+
+/**
+ * Hàng nào cần gắn vào trang + đệm trên/dưới, cho hàng cao không đều
+ * (tên nhóm thấp hơn hàng thẻ). Cùng nguyên tắc computeWindow: đệm
+ * trên + hàng đang gắn + đệm dưới = đúng chiều cao toàn danh sách, vị
+ * trí lăn không đổi. Khe gap nằm giữa mọi cặp hàng kề nhau.
+ */
+export function computeRowWindow({
+    rows,
+    gap = CARD_GAP,
+    scrollOffset = 0,
+    viewportHeight = 0,
+    overscanRows = OVERSCAN_ROWS,
+}) {
+    const list = rows || [];
+    if (list.length === 0) {
+        return { startRow: 0, endRow: 0, paddingTop: 0, paddingBottom: 0, totalHeight: 0 };
+    }
+    // Vị trí đầu mỗi hàng trong toàn danh sách.
+    const tops = new Array(list.length);
+    let y = 0;
+    for (let i = 0; i < list.length; i++) {
+        tops[i] = y;
+        y += list[i].height + gap;
+    }
+    const totalHeight = y - gap;
+    const offset = Math.max(0, scrollOffset);
+    const viewBottom = offset + Math.max(0, viewportHeight);
+    let firstVisible = list.length - 1;
+    let lastVisible = 0;
+    for (let i = 0; i < list.length; i++) {
+        if (tops[i] + list[i].height > offset) { firstVisible = i; break; }
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+        if (tops[i] < viewBottom) { lastVisible = i; break; }
+    }
+    if (lastVisible < firstVisible) lastVisible = firstVisible;
+    const startRow = Math.max(0, firstVisible - overscanRows);
+    const endRow = Math.min(list.length, lastVisible + 1 + overscanRows);
+    // Đệm trên gồm chiều cao các hàng trước + khe trước hàng đầu tiên
+    // đang gắn; đệm dưới gồm khe sau hàng cuối đang gắn + các hàng sau.
+    const paddingTop = tops[startRow];
+    const mountedBottom = tops[endRow - 1] + list[endRow - 1].height;
+    const paddingBottom = totalHeight - mountedBottom;
+    return { startRow, endRow, paddingTop, paddingBottom, totalHeight };
+}

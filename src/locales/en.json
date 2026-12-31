@@ -89,7 +89,12 @@
     "saveFailed": "Failed to save mod info: {error}",
     "mod-info-tag": "Tag",
     "batch-set-tag": "Tag",
-    "batch-hint": "Hold Ctrl and click cards to pick mods for batch (blue border)."
+    "batch-hint": "Hold Ctrl and click cards to pick mods for batch (blue border).",
+    "mod-info-group": "Group",
+    "mod-info-group-placeholder": "SFW, NSFW, Bikini... (empty = no group)",
+    "batch-set-group": "Group",
+    "batch-clear-group": "Clear group",
+    "batch-group-placeholder": "SFW, NSFW, Bikini..."
   },
   "buttons": {
     "addPreset": "Add preset",
@@ -266,6 +271,15 @@
     "message": "Set the tag to “{name}” for {count} selected mods?",
     "done": "Tag set for {count} mods",
     "doneWithFailures": "Tag set for {ok} mods, {fail} failed: {names}"
+  },
+  "batchGroup": {
+    "title": "Set group for multiple mods",
+    "message": "Put {count} selected mods into group “{name}”?",
+    "messageClear": "Remove {count} selected mods from their group?",
+    "messageSkipped": "{skipped} mods that are not Character/Skin will be left unchanged.",
+    "done": "Group set for {count} mods",
+    "doneClear": "Group cleared for {count} mods",
+    "doneWithFailures": "Set for {ok} mods, {fail} failed: {names}"
   },
   "update": {
     "checkTitle": "App updates",

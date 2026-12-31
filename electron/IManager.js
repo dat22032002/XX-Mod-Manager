@@ -150,6 +150,9 @@ let g_config = {
     fixerSuspectIds: null, // id các mod nghi hỏng từ lần quét Fixer gần nhất (null = chưa quét bao giờ)
     showOnlySuspected: false, // Lưới Mod chỉ hiện mod nghi hỏng (công tắc trong bảng lọc — Đạt dặn 23/11)
     showConflictWarning: false, // Hiện hộp cảnh báo mod trùng nhau khi bấm Apply — mặc định TẮT, Đạt bật khi cần (23/11)
+    modGroups: [], // Cũ: tên nhóm dùng chung mọi nhân vật — từ 31/12/2026 mỗi nhân vật bộ tên riêng lấy từ mod của nhân vật đó, trường này giữ lại để config cũ không lỗi, không dùng nữa
+    seenModIds: null, // id mod app đã biết (chữ NEW 31/12/2026); null = chưa khởi tạo, lần quét đầu coi toàn bộ kho là mod cũ
+    newModIds: [], // id mod đang hiện chữ NEW — chỉ mất khi bấm thường vào thẻ mod đó
 };
 let g_data = {
     modList: [],
@@ -205,6 +208,9 @@ const g_config_vue = {
     fixerSuspectIds: ref(null),
     showOnlySuspected: ref(false),
     showConflictWarning: ref(false),
+    modGroups: ref([]),
+    seenModIds: ref(null),
+    newModIds: ref([]),
 };
 
 const g_data_vue = {
@@ -314,6 +320,9 @@ class IManager {
         fixerSuspectIds: null, // id các mod nghi hỏng từ lần quét Fixer gần nhất (null = chưa quét bao giờ)
         showOnlySuspected: false, // Lưới Mod chỉ hiện mod nghi hỏng (công tắc trong bảng lọc — Đạt dặn 23/11)
         showConflictWarning: false, // Hiện hộp cảnh báo mod trùng nhau khi bấm Apply — mặc định TẮT, Đạt bật khi cần (23/11)
+        modGroups: [], // Cũ: tên nhóm dùng chung mọi nhân vật — từ 31/12/2026 mỗi nhân vật bộ tên riêng lấy từ mod của nhân vật đó, trường này giữ lại để config cũ không lỗi, không dùng nữa
+    seenModIds: null, // id mod app đã biết (chữ NEW 31/12/2026); null = chưa khởi tạo, lần quét đầu coi toàn bộ kho là mod cũ
+    newModIds: [], // id mod đang hiện chữ NEW — chỉ mất khi bấm thường vào thẻ mod đó
     };
 
     // 程序运行时的数据
@@ -454,6 +463,35 @@ class IManager {
             }
         }
 
+        // Tên nhóm mod (trường cũ, không dùng nữa từ 31/12/2026 — mỗi
+        // nhân vật bộ tên riêng): file cũ chưa có khóa thì mặc định
+        // []; giá trị lạ thì dọn sạch để config cũ không lỗi.
+        if (!Array.isArray(this.config.modGroups)) {
+            this.config.modGroups = [];
+        } else {
+            const seenGroups = new Set();
+            this.config.modGroups = this.config.modGroups
+                .map(name => typeof name === 'string' ? name.trim() : '')
+                .filter(name => {
+                    if (!name) return false;
+                    const key = name.toLowerCase();
+                    if (seenGroups.has(key)) return false;
+                    seenGroups.add(key);
+                    return true;
+                });
+        }
+
+        // Chữ NEW cho mod mới (31/12/2026): seenModIds null = config
+        // cũ chưa có tính năng, giữ nguyên null để lần quét đầu khởi
+        // tạo toàn bộ kho là mod cũ (không hiện NEW). Giá trị lạ thì
+        // dọn: không phải mảng -> về null/rỗng, bỏ phần tử không phải
+        // chữ và id trùng.
+        const cleanIdList = (value) => Array.isArray(value)
+            ? [...new Set(value.filter(id => typeof id === 'string' && id))]
+            : null;
+        this.config.seenModIds = cleanIdList(this.config.seenModIds);
+        this.config.newModIds = cleanIdList(this.config.newModIds) || [];
+
         // Kiểu thẻ + rộng riêng từng kiểu (Đạt dặn 20/11):
         // - File mới toanh (không có khóa nào) → mặc định ngang 86% (301px).
         // - File cũ chưa có cardLayout: đoán kiểu theo rộng đã lưu (400 là
@@ -539,6 +577,48 @@ class IManager {
         }, SnackType.info);
     }
 
+    // Chữ NEW cho mod mới thêm (Đạt chốt 31/12/2026): trạng thái lưu
+    // trong config — seenModIds là id app đã biết, newModIds là id
+    // đang hiện NEW. Lần quét đầu tiên của bản có tính năng
+    // (seenModIds còn null): toàn bộ kho hiện có là mod cũ, không
+    // NEW. Sau đó id nào xuất hiện lần đầu thì vào NEW; bấm thường
+    // vào thẻ thì gỡ khỏi NEW (markModBadgeSeen). Mod rời kho thì
+    // dọn id khỏi cả hai danh sách, chép lại sau này tính là mới.
+    // Chỉ ghi config khi danh sách thật sự đổi.
+    syncNewModBadges(modList) {
+        const currentIds = [...new Set((modList || []).map(mod => mod && mod.id).filter(id => typeof id === 'string' && id))];
+        const seen = this.config.seenModIds;
+        // Kho trống mà trước đó có mod: nhiều khả năng trỏ nhầm thư
+        // mục/ổ chưa gắn — không dọn danh sách đã biết, tránh lúc kho
+        // quay lại cả kho thành NEW.
+        if (currentIds.length === 0 && Array.isArray(seen) && seen.length > 0) return;
+        let nextSeen;
+        let nextNew;
+        if (!Array.isArray(seen)) {
+            nextSeen = currentIds;
+            nextNew = [];
+        } else {
+            const known = new Set(seen);
+            const stillNew = new Set(this.config.newModIds || []);
+            nextSeen = currentIds;
+            nextNew = currentIds.filter(id => stillNew.has(id) || !known.has(id));
+        }
+        const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+        if (sameList(seen, nextSeen) && sameList(this.config.newModIds, nextNew)) return;
+        this.config.seenModIds = nextSeen;
+        this.config.newModIds = nextNew;
+        this.saveConfig();
+    }
+
+    // Bấm thường vào thẻ mod NEW 1 lần: gỡ NEW vĩnh viễn. Ctrl+bấm
+    // chọn hàng loạt không gọi hàm này.
+    markModBadgeSeen(modId) {
+        const current = this.config.newModIds || [];
+        if (!current.includes(modId)) return;
+        this.config.newModIds = current.filter(id => id !== modId);
+        this.saveConfig();
+    }
+
     async afterModsLoad(){
         const loadModData = ModLoader.mods;
         const loadRawMods = ModLoader.modsRaw;
@@ -549,6 +629,10 @@ class IManager {
         // mỗi lần tải; bản này O(n), kết quả giống hệt (id là duy nhất).
         const newModIds = new Set(loadRawMods.filter((raw) => raw.newMod).map((raw) => raw.id));
         this.newMods = loadModData.filter((modData) => newModIds.has(modData.id));
+
+        // Đồng bộ chữ NEW trước khi gán danh sách, thẻ vẽ lần đầu đã đúng.
+        this.syncNewModBadges(loadModData);
+        this._modBadgesReady = true;
 
         // loadModData 是一个 ModData 的数组，直接赋值给 data.modList
         this.data.modList = loadModData;
@@ -696,6 +780,10 @@ class IManager {
             //debug
             // 将之前的 modList 复制一遍（复制引用）
             this.data.modList.push(modData);
+            // Mod vừa nhập vào kho: đồng bộ chữ NEW ngay, không chờ
+            // lần quét toàn bộ sau (seenModIds chưa khởi tạo thì hàm
+            // tự coi toàn bộ là mod cũ, không gắn NEW oan).
+            if (this._modBadgesReady) this.syncNewModBadges(this.data.modList);
             //! 这里有点问题，我需要手动刷新一下
             console.log(`add mod ${modName} to modList`, this.data.modList.length);
         } else {

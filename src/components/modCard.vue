@@ -11,6 +11,12 @@
                 :src="img || 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs%3D'" @load="enterWindow" />
         </div>
 
+        <!-- Chữ NEW cho mod mới thêm (31/12/2026): viên vàng chữ đen
+             góc trên trái thẻ, trên ảnh bìa; thẻ gọn ảnh làm nền mờ
+             thì viên vẫn nằm góc thẻ nên vẫn thấy. Bấm thường vào thẻ
+             1 lần là mất (xem click). -->
+        <span v-if="isNewMod" class="mod-new-badge">NEW</span>
+
         <div slot="headline" id="mod-item-headline">
             <span class="mod-item-name">{{ props.modRef.name }}</span>
             <!-- Dấu bản mới Banana: bấm để cập nhật thẳng từ thẻ (1.5.25).
@@ -46,7 +52,7 @@
 <script setup>
 import 'sober'
 import { useTemplateRef, computed, defineProps, onMounted, onUnmounted, ref, watch } from 'vue'
-import IManager from '../../electron/IManager';
+import IManager, { g_config_vue } from '../../electron/IManager';
 const iManager = new IManager();
 
 
@@ -175,6 +181,9 @@ watch(() => props.fullImage, async () => {
 const clicked = computed(() => selectedModIdSet.has(props.modRef.id));
 // Chọn hàng loạt (Ctrl+bấm): viền xanh biển, riêng với chọn vàng.
 const batchClicked = computed(() => batchSelectedModIdSet.has(props.modRef.id));
+// Mod mới thêm đang hiện chữ NEW (31/12/2026): đọc danh sách id NEW
+// trong config qua lớp phản ứng, gỡ NEW là thẻ vẽ lại ngay.
+const isNewMod = computed(() => (g_config_vue.newModIds.value || []).includes(props.modRef.id));
 
 // Nhãn tag nhỏ dưới tên mod (Đạt dặn 24/11, thay bản tên đổi màu
 // 6 màu 23/11 mà anh chê nhìn khó chịu): tên về trắng mặc định,
@@ -225,6 +234,9 @@ const click = (event) => {
         iManager.setCurrentMod(props.modRef);
         return;
     }
+    // Bấm thường vào thẻ mod NEW 1 lần là gỡ chữ NEW vĩnh viễn
+    // (31/12/2026). Ctrl+bấm ở nhánh trên không gỡ.
+    iManager.markModBadgeSeen(props.modRef.id);
     // Chọn/bỏ chọn qua helper dùng chung với hàng danh sách (kèm luật
     // 1 mod/1 loại + báo mod bị tắt).
     const newClicked = toggleModSelection(iManager.data.modList || [], props.modRef);
@@ -634,6 +646,7 @@ defineExpose({
        .mod-item[data-layout="vertical"] bên dưới (250×350 như cũ).
        Sober s-card mặc định max-width 280px — bỏ giới hạn đó thì thẻ mới
        phóng to được tới 450px. */
+    position: relative;
     width: var(--card-width, 350px);
     max-width: none;
     height: calc(var(--card-width, 350px) * 280 / 350);
@@ -697,11 +710,45 @@ defineExpose({
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* Tên mod xám nhạt (Đạt thử 31/12/2026): nhiều mod chữ trắng
+       rối mắt, để xám cho dịu; mod đang bật trắng sáng ở rule dưới
+       để mắt bắt ngay mod đang dùng. */
+    color: rgba(255, 255, 255, 0.55);
     /* Tiêu đề nhỏ theo thẻ khi thu nhỏ dưới 100% (24px ở 250px; 19.2px ở
     200px; 14.4px ở 150px; 9.6px ở 100px); thẻ to hơn 100% thì min() giữ
     nguyên 24px. line-height đi kèm để hàng tiêu đề co theo chữ. */
     font-size: min(24px, calc(var(--card-width, 350px) * 0.096));
     line-height: 1.6;
+}
+
+/* Mod đang bật: tên trắng sáng như cũ (31/12/2026, xem rule trên). */
+.mod-item[clicked="true"] #mod-item-headline .mod-item-name {
+    color: #ffffff;
+}
+
+/* Viên NEW góc trên trái thẻ (31/12/2026): vàng chữ đen như dấu
+   Bản mới, không nhận chuột để không chặn bấm thẻ. */
+.mod-item .mod-new-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    background-color: var(--s-color-primary);
+    color: var(--s-color-on-primary);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 24px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+}
+
+/* Thẻ gọn: hàng tên nằm sát đỉnh thẻ nên viên NEW đè chữ đầu tên —
+   đẩy hàng tên sang phải nhường chỗ cho viên. */
+.mod-item[compact="true"]:has(.mod-new-badge) #mod-item-headline {
+    padding-left: 54px;
 }
 
 .mod-item .pin-btn {

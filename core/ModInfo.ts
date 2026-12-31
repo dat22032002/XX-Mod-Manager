@@ -2,6 +2,7 @@ import { SnackType, t_snack } from "../helper/SnackHelper";
 import { TranslatedText } from "../helper/Language";
 import { writeFileAtomicSync } from "../helper/SafeWrite";
 import { tagFromPrefix, isValidTag, migrateTag } from "../helper/ModTag";
+import { normalizeGroupName } from "../helper/ModGroup";
 import type { CachedModEntry } from "./ModCache";
 const fs = require('fs');
 const path = require('path');
@@ -151,6 +152,10 @@ class ModInfo {
         // Tag cũ 'etc' thì chuyển thành 'other'.
         const migratedCacheTag = migrateTag(meta['tag']);
         meta['tag'] = migratedCacheTag ?? tagFromPrefix(entry.modName);
+        // Nhóm mod: mục cache cũ chưa có trường group thì coi như chưa
+        // vào nhóm (validateEntry đã loại các mục đó để quét mới và ghi
+        // trường group vào mod.json).
+        meta['group'] = normalizeGroupName(meta['group']);
         for (const item of ModInfo.modDataTemplate.items) {
             const value = meta[item.key];
             // null means the stored value had the wrong type; keep the
@@ -240,6 +245,11 @@ class ModInfo {
                         if (item.key === 'tag' && !isValidTag(value)) {
                             const migrated = migrateTag(value);
                             this.metaData.set(item.key, migrated ?? tagFromPrefix(this.modName), item.type);
+                            needSave = true;
+                        } else if (item.key === 'group' && normalizeGroupName(value) !== value) {
+                            // Tên nhóm sửa tay thừa khoảng trắng / sai
+                            // kiểu thì chuẩn hóa rồi lưu lại.
+                            this.metaData.set(item.key, normalizeGroupName(value), item.type);
                             needSave = true;
                         } else {
                             this.metaData.set(item.key, value, item.type);
@@ -465,6 +475,10 @@ modDataTemplate.add('pinned', false, ModMetaDataType.Boolean);
 // nhất từ 1.5.18, thay tiền tố tên thư mục. Mod cũ chưa có trường này
 // được đoán tag theo tiền tố lúc tải (xem init()).
 modDataTemplate.add('tag', 'character', ModMetaDataType.String);
+// Nhóm mod tự đặt tên (SFW/NSFW/Bikini...) cho tag Character + Skin —
+// Đạt chốt 15/12/2026. '' = chưa vào nhóm. Mod cũ chưa có trường này
+// được ghi thêm lúc tải (như tag trước đây).
+modDataTemplate.add('group', '', ModMetaDataType.String);
 // GameBanana: file đã tải về của mod (để kiểm tra bản mới). 0 = mod chưa
 // gắn link Banana (mod cũ từ Discord, hoặc link đã bị gỡ). Link trang mod
 // nằm ở trường 'url' có sẵn — mã mod đọc từ link đó, không lưu riêng.

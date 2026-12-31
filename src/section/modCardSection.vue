@@ -113,6 +113,27 @@
                         </s-icon-button>
                     </div>
                 </div>
+                <!-- Đặt nhóm hàng loạt (15/12/2026): gõ tên nhóm rồi
+                     bấm +, hoặc bấm Bỏ nhóm để đưa mod ra khỏi nhóm.
+                     Chỉ mod tag Character/Skin bị đổi. -->
+                <div class="OO-setting-bar">
+                    <h3>{{ $t('editDialog.batch-set-group') }}</h3>
+                    <div style="display: flex;align-items: center;gap: 8px;flex: 1;min-width: 0;justify-content: flex-end;">
+                        <s-text-field v-model="targetGroup" id="batch-group-input"
+                            :placeholder="$t('editDialog.batch-group-placeholder')"
+                            style="position: static;width: 180px;min-width: 120px;height: 40px;flex: 0 1 180px;">
+                        </s-text-field>
+                        <s-button type="text" id="batch-group-clear" class="OO-button font-hongmeng"
+                            style="position: static;width: auto;min-width: 0;height: 40px;flex: none;"
+                            @click="handleBatchClearGroupButtonClicked">
+                            <p>{{ $t('editDialog.batch-clear-group') }}</p>
+                        </s-button>
+                        <s-icon-button type="filled" class="OO-icon-button" id="batch-group-apply"
+                            @click="handleBatchSetGroupButtonClicked">
+                            <s-icon type="add"></s-icon>
+                        </s-icon-button>
+                    </div>
+                </div>
             </div>
                 
             </s-popup>
@@ -286,6 +307,28 @@
         </template>
     </dialogTemplate>
 
+    <!-- hộp xác nhận đặt nhóm hàng loạt (giống hộp tag ở trên) -->
+    <dialogTemplate id="dialog-confirm-batch-group" type="block">
+        <template v-slot:content>
+            <h1 style="z-index: 1;">{{ $t('batchGroup.title') }}</h1>
+            <p style="z-index: 1; text-align: center;">{{ batchGroupConfirmClear
+                ? $t('batchGroup.messageClear', { count: batchGroupConfirmCount })
+                : $t('batchGroup.message', { count: batchGroupConfirmCount, name: batchGroupConfirmName }) }}</p>
+            <p v-if="batchGroupConfirmSkipped > 0" style="z-index: 1; text-align: center;">{{ $t('batchGroup.messageSkipped', { skipped: batchGroupConfirmSkipped }) }}</p>
+        </template>
+        <template v-slot:action>
+            <s-button slot="action" type="text" id="dialog-cancel" class="OO-button font-hongmeng" style="margin-left: 20px;
+    margin-right: 20px;">
+                <p>{{ $t('buttons.cancel') }}</p>
+            </s-button>
+            <s-button slot="action" type="text" id="batch-group-confirm" @click="runBatchSetGroup"
+                class="OO-button font-hongmeng OO-color-gradient" style="color: var(--s-color-dark-surface);margin-left: 20px;
+    margin-right: 20px;">
+                <p>{{ $t('buttons.confirm') }}</p>
+            </s-button>
+        </template>
+    </dialogTemplate>
+
     <svg width="0" height="0">
         <defs>
             <clipPath id="svgCircle">
@@ -311,7 +354,8 @@ import fsProxy from '../../electron/fsProxy';
 const iManager = new IManager();
 import { EventSystem, EventType } from '../../helper/EventSystem';
 import { SnackType, t_snack, snack } from '../../helper/SnackHelper';
-import { selectedModIdSet, batchSelectedModIdSet, undoSelection, canUndoSelection } from '../../helper/SelectedMods';
+import { selectedModIdSet, batchSelectedModIdSet, undoSelection, canUndoSelection, getModTag } from '../../helper/SelectedMods';
+import { canonicalGroupName, groupNamesForCharacter, isGroupableTag } from '../../helper/ModGroup';
 import { MOD_TAGS, isValidTag } from '../../helper/ModTag';
 import { computeFillLayout, fillWidthForColumns, rangeCheckedWidth, LAYOUT_BASE, ZOOM_RANGE } from '../components/modWindowing.js';
 import { DialogHelper, DialogID } from '../../helper/DialogHelper';
@@ -489,6 +533,101 @@ async function runBatchSetTag() {
         snack(t('batchTag.doneWithFailures', { ok: changedCount, fail: failedMods.length, names }), 'error');
     } else {
         snack(t('batchTag.done', { count: changedCount }), 'success');
+    }
+}
+
+//-==================== Đặt nhóm hàng loạt ====================//
+// Nhóm tự đặt tên (SFW/NSFW/Bikini — 15/12/2026), giống đặt tag hàng
+// loạt: gõ tên rồi bấm +, hỏi xác nhận rồi ghi vào từng mod. Chỉ mod
+// tag Character/Skin bị đổi; mod tag khác giữ nguyên (kể cả tên nhóm
+// đã lưu). Bỏ nhóm = đặt tên nhóm thành rỗng.
+const targetGroup = ref('');
+const batchGroupConfirmCount = ref(0);
+const batchGroupConfirmName = ref('');
+const batchGroupConfirmIds = ref([]);
+const batchGroupConfirmSkipped = ref(0);
+const batchGroupConfirmClear = ref(false);
+// Mỗi nhân vật một bộ tên nhóm riêng (Đạt chốt 31/12/2026): chuẩn hóa
+// cách viết tên nhóm theo bộ tên của nhân vật của từng mod, không
+// tính chung mọi nhân vật.
+function knownGroupNamesFor(character) {
+    return groupNamesForCharacter(iManager.data.modList, character);
+}
+function handleBatchSetGroupButtonClicked() {
+    openBatchGroupConfirm(false);
+}
+function handleBatchClearGroupButtonClicked() {
+    openBatchGroupConfirm(true);
+}
+function openBatchGroupConfirm(clear) {
+    const ModIds = batchSelectedModIds();
+    if (ModIds.length == 0) {
+        t_snack({
+            vi: 'Giữ Ctrl rồi bấm thẻ để chọn mod làm hàng loạt trước đã',
+            en: 'Hold Ctrl and click cards to pick mods for batch first',
+        }, SnackType.error);
+        return;
+    }
+    const byId = new Map((iManager.data.modList || []).map(mod => [mod.id, mod]));
+    const eligibleIds = ModIds.filter(id => {
+        const mod = byId.get(id);
+        return mod && isGroupableTag(getModTag(mod));
+    });
+    if (eligibleIds.length == 0) {
+        t_snack({
+            vi: 'Chỉ mod tag Nhân vật hoặc Skin mới xếp nhóm được',
+            en: 'Only Character or Skin mods can be grouped',
+        }, SnackType.error);
+        return;
+    }
+    // Chỉ cắt khoảng trắng thừa ở đây; cách viết chuẩn (trùng
+    // hoa/thường với tên đã có) tính riêng theo nhân vật của từng
+    // mod lúc ghi thật trong runBatchSetGroup.
+    const name = clear ? '' : canonicalGroupName(targetGroup.value, []);
+    if (!clear && !name) {
+        t_snack({
+            vi: 'Hãy nhập tên nhóm',
+            en: 'Please enter the group name',
+        }, SnackType.error);
+        return;
+    }
+    batchGroupConfirmCount.value = eligibleIds.length;
+    batchGroupConfirmName.value = name;
+    batchGroupConfirmIds.value = eligibleIds;
+    batchGroupConfirmSkipped.value = ModIds.length - eligibleIds.length;
+    batchGroupConfirmClear.value = clear;
+    iManager.showDialog('dialog-confirm-batch-group');
+}
+async function runBatchSetGroup() {
+    const name = batchGroupConfirmClear.value ? '' : batchGroupConfirmName.value;
+    const ModIds = batchGroupConfirmIds.value;
+    const failedMods = [];
+    let changedCount = 0;
+    for (const modId of ModIds) {
+        try {
+            const ModData = await iManager.getModInfoById(modId);
+            if (ModData) {
+                ModData.group = name
+                    ? canonicalGroupName(name, knownGroupNamesFor(ModData.character))
+                    : '';
+                await ModData.saveModInfo();
+                ModData.triggerChanged();
+                changedCount++;
+            } else {
+                failedMods.push(modId);
+            }
+        } catch (error) {
+            console.error('batch set group: failed to save mod', modId, error);
+            failedMods.push(modId);
+        }
+    }
+    if (failedMods.length > 0) {
+        const names = failedMods.slice(0, 5).join(', ') + (failedMods.length > 5 ? ', …' : '');
+        snack(t('batchGroup.doneWithFailures', { ok: changedCount, fail: failedMods.length, names }), 'error');
+    } else if (batchGroupConfirmClear.value) {
+        snack(t('batchGroup.doneClear', { count: changedCount }), 'success');
+    } else {
+        snack(t('batchGroup.done', { count: changedCount }), 'success');
     }
 }
 

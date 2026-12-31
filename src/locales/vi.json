@@ -89,7 +89,12 @@
     "saveFailed": "Lưu thông tin mod thất bại: {error}",
     "mod-info-tag": "Tag",
     "batch-set-tag": "Tag",
-    "batch-hint": "Giữ Ctrl rồi bấm thẻ để chọn mod làm hàng loạt (viền xanh biển)."
+    "batch-hint": "Giữ Ctrl rồi bấm thẻ để chọn mod làm hàng loạt (viền xanh biển).",
+    "mod-info-group": "Nhóm",
+    "mod-info-group-placeholder": "SFW, NSFW, Bikini... (trống = không nhóm)",
+    "batch-set-group": "Nhóm",
+    "batch-clear-group": "Bỏ nhóm",
+    "batch-group-placeholder": "SFW, NSFW, Bikini..."
   },
   "buttons": {
     "addPreset": "Thêm preset",
@@ -265,6 +270,15 @@
     "title": "Đặt tag cho nhiều mod",
     "message": "Đổi tag thành “{name}” cho {count} mod đã chọn?",
     "done": "Đã đặt tag cho {count} mod",
+    "doneWithFailures": "Đã đặt cho {ok} mod, {fail} mod lỗi: {names}"
+  },
+  "batchGroup": {
+    "title": "Đặt nhóm cho nhiều mod",
+    "message": "Đưa {count} mod đã chọn vào nhóm “{name}”?",
+    "messageClear": "Bỏ {count} mod đã chọn ra khỏi nhóm?",
+    "messageSkipped": "{skipped} mod không phải tag Nhân vật/Skin sẽ giữ nguyên.",
+    "done": "Đã đặt nhóm cho {count} mod",
+    "doneClear": "Đã bỏ nhóm cho {count} mod",
     "doneWithFailures": "Đã đặt cho {ok} mod, {fail} mod lỗi: {names}"
   },
   "update": {
