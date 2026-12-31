@@ -105,8 +105,14 @@
                    transform tạo stacking context nhốt z-index của
                    bảng chọn, chip hàng Tag (z-index 1) đè lên bảng
                    nếu khung không có z-index riêng (soi ảnh 21/11). -->
+              <!-- z-index 20 (cao hơn khung Nhóm z-index 10 ở dưới):
+                   hai khung cùng 10 thì hàng Nhóm đứng sau trong DOM
+                   thắng, nút tròn Nhóm nổi xuyên qua danh sách nhân
+                   vật mở xuống (Đạt báo 31/12/2026). Danh sách Nhóm
+                   mở xuống dưới nút Nhóm, không chạm nút Nhân vật
+                   nên không cần nâng đối xứng. -->
               <s-popup id="character-picker-popup" ref="characterPopupRef"
-                style="--z-index: 10; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); z-index: 10;">
+                style="--z-index: 20; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); z-index: 20;">
                 <!-- scale(1): nút s-icon-button không có scale(1) thì
                      co về 0.83x (33px thay vì 40px), lệch khỏi nút
                      Hotkeys bên dưới (soi ảnh 21/11). -->
