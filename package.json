@@ -5,7 +5,7 @@
   "main": "./electron/main.js",
   "author": "XLXZ",
   "license": "GPL-3.0-only",
-  "version": "1.5.35",
+  "version": "1.5.36",
   "type": "commonjs",
   "scripts": {
     "dev": "vite",
@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@tweenjs/tween.js": "^25.0.0",
-    "electron-updater": "^6.8.11",
+    "electron-updater": "^6.8.12",
     "hmc-win32": "^1.4.92",
     "node-unrar-js": "^2.0.2",
     "sober": "^0.6.8",
@@ -30,8 +30,8 @@
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.1.4",
     "concurrently": "^9.1.0",
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.1",
     "vite": "^5.4.10"
   },
   "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
