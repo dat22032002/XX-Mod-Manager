@@ -60,12 +60,15 @@
     <div class="bottom">
         <div class="bottom-left">
             <!-- Bảng thao tác hàng loạt (nút mũi tên xuống) — dời sang
-                 đầu trái thanh dưới (1.5.26). -->
-            <s-popup align="top">
-                <s-tooltip slot="trigger" style="position: relative;">
-                    <s-icon-button icon="image" class="OO-button"
+                 đầu trái thanh dưới (1.5.26). Menu bám nút gốc trình
+                 duyệt (popover + anchor positioning, Chromium 156):
+                 trình duyệt tự lo lớp trên cùng, bấm ra ngoài/Esc thì
+                 đóng, bảng bám trên nút và tự lật xuống khi hết chỗ
+                 phía trên — thay s-popup tự tính vị trí. -->
+                <s-tooltip style="position: relative;">
+                    <s-icon-button icon="image" class="OO-button batch-anchor-btn"
                         style="border: 5px solid var(--s-color-surface-container-high);transform: scale(1);"
-                        slot="trigger" @click="syncBatchTagBar">
+                        slot="trigger" @click="toggleBatchPanel">
                         <s-icon type="chevron_down"></s-icon>
                     </s-icon-button>
 
@@ -83,7 +86,7 @@
                      (#222222 — trùng màu hàng + nút bấm, cả bảng thành
                      một khối xám phẳng, không phân biệt được). Hàng và
                      nút giữ màu gốc #222222 nên nổi rõ trên nền đen. -->
-                <div style="width: fit-content;height: max-content;background-color: #000000;border: 2px solid var(--s-color-outline-variant);border-radius: 12px;padding: 10px 6px;box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);box-sizing: border-box;">
+                <div id="batch-panel" popover="auto" ref="batchPanelRef" @beforetoggle="markBatchClosed" style="width: fit-content;height: max-content;background-color: #000000;border: 2px solid var(--s-color-outline-variant);border-radius: 12px;padding: 10px 6px;box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);box-sizing: border-box;">
                     <p style="margin: 0 20px 2px;font-size: 13px;color: var(--s-color-outline);">{{ $t('editDialog.batch-hint') }}</p>
                     <div class="OO-setting-bar">
                     <h3>{{ $t('editDialog.batch-set-character') }}</h3>
@@ -135,8 +138,6 @@
                     </div>
                 </div>
             </div>
-                
-            </s-popup>
 
             <!-- Nút Refresh dạng dài có chữ, giống nút Open Folder ở khung
                  chi tiết (Đạt dặn 20/11): s-button + icon ở đầu + chữ. -->
@@ -477,6 +478,24 @@ const batchTag = ref('character');
 const batchTagItems = MOD_TAGS;
 const translatedBatchTags = computed(() => MOD_TAGS.map(tag => t(`modTag.${tag}`)));
 const batchTagBarRef = useTemplateRef('batchTagBarRef');
+const batchPanelRef = useTemplateRef('batchPanelRef');
+// Mở/đóng bảng thao tác hàng loạt (popover gốc trình duyệt): bấm nút
+// thì đảo trạng thái, bấm ra ngoài hoặc Esc trình duyệt tự đóng.
+function markBatchClosed(event) {
+    if (event.newState === 'closed') event.target._closedAt = Date.now();
+}
+function toggleBatchPanel() {
+    const panel = batchPanelRef.value;
+    if (!panel) return;
+    if (panel.matches(':popover-open')) {
+        panel.hidePopover();
+    } else if (Date.now() - (panel._closedAt || 0) > 300) {
+        // Chặn mở lại ngay sau khi trình duyệt tự đóng lúc nhấn chuột
+        // xuống nút (bấm ra ngoài) — bấm nút lúc đang mở là để đóng.
+        panel.showPopover();
+        syncBatchTagBar();
+    }
+}
 const batchTagConfirmCount = ref(0);
 const batchTagConfirmName = ref('');
 const batchTagConfirmIds = ref([]);
@@ -1141,6 +1160,18 @@ EventSystem.on('toggledMod', (mod) => {
 
 
 <style scoped>
+/* Menu bám nút gốc trình duyệt: nút là mỏ neo, bảng nằm phía trên nút,
+   căn mép trái theo nút, hết chỗ phía trên thì tự lật xuống dưới. */
+.batch-anchor-btn {
+    anchor-name: --batch-btn;
+}
+#batch-panel {
+    inset: auto;
+    margin: 0 0 8px 0;
+    position-anchor: --batch-btn;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+}
 #mod-card-manager {
     height: calc(100% - 20px);
 }
