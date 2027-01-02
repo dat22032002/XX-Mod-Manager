@@ -111,22 +111,22 @@
                    vật mở xuống (Đạt báo 31/12/2026). Danh sách Nhóm
                    mở xuống dưới nút Nhóm, không chạm nút Nhân vật
                    nên không cần nâng đối xứng. -->
-              <s-popup id="character-picker-popup" ref="characterPopupRef"
-                style="--z-index: 20; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); z-index: 20;">
-                <!-- scale(1): nút s-icon-button không có scale(1) thì
-                     co về 0.83x (33px thay vì 40px), lệch khỏi nút
-                     Hotkeys bên dưới (soi ảnh 21/11). -->
-                <s-icon-button slot="trigger" class="OO-icon-button" id="character-picker-button"
-                  style="margin: 0; border: 5px solid var(--s-color-surface-container-high); transform: scale(1);">
-                  <s-icon type="chevron_down"></s-icon>
-                </s-icon-button>
-                <div class="OO-box OO-shade-box character-picker-list">
+              <!-- Menu bám nút gốc trình duyệt (popover + anchor,
+                   02/01/2027): bảng nằm ở lớp trên cùng nên hết hẳn
+                   cảnh nút hàng dưới xuyên qua danh sách (bug 31/12)
+                   và không cần z-index vá nữa. -->
+              <s-icon-button class="OO-icon-button character-anchor-btn" id="character-picker-button"
+                style="position: absolute; right: 5px; top: 50%; transform: translateY(-50%) scale(1); margin: 0; border: 5px solid var(--s-color-surface-container-high);"
+                @click="togglePicker(characterPopupRef)">
+                <s-icon type="chevron_down"></s-icon>
+              </s-icon-button>
+              <div id="character-picker-popup" popover="auto" ref="characterPopupRef" @beforetoggle="markPickerClosed"
+                class="OO-box OO-shade-box character-picker-list character-picker-panel">
                   <div v-for="name in characterList" :key="name" class="character-picker-item"
                     :class="{ current: name === tempModInfo.character }" :title="name" @click="selectCharacter(name)">
                     {{ name }}
                   </div>
-                </div>
-              </s-popup>
+              </div>
             </div>
 
             <!-- -tag mod: chọn trong 6 tag có sẵn, thay ô liên kết nguồn
@@ -149,21 +149,20 @@
               <s-text-field :value="tempModInfo.group" @input="tempModInfo.group = $event.target.value"
                 :placeholder="$t('editDialog.mod-info-group-placeholder')"
                 style="right: 52px;" id="edit-mod-group" />
-              <s-popup id="group-picker-popup" ref="groupPopupRef"
-                style="--z-index: 10; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); z-index: 10;">
-                <s-icon-button slot="trigger" class="OO-icon-button" id="group-picker-button"
-                  style="margin: 0; border: 5px solid var(--s-color-surface-container-high); transform: scale(1);">
-                  <s-icon type="chevron_down"></s-icon>
-                </s-icon-button>
-                <div class="OO-box OO-shade-box character-picker-list">
+              <s-icon-button class="OO-icon-button group-anchor-btn" id="group-picker-button"
+                style="position: absolute; right: 5px; top: 50%; transform: translateY(-50%) scale(1); margin: 0; border: 5px solid var(--s-color-surface-container-high);"
+                @click="togglePicker(groupPopupRef)">
+                <s-icon type="chevron_down"></s-icon>
+              </s-icon-button>
+              <div id="group-picker-popup" popover="auto" ref="groupPopupRef" @beforetoggle="markPickerClosed"
+                class="OO-box OO-shade-box character-picker-list group-picker-panel">
                   <div class="character-picker-item" :class="{ current: !tempModInfo.group }"
                     @click="selectGroup('')">{{ $t('editDialog.batch-clear-group') }}</div>
                   <div v-for="name in knownGroupsList" :key="name" class="character-picker-item"
                     :class="{ current: name === tempModInfo.group }" :title="name" @click="selectGroup(name)">
                     {{ name }}
                   </div>
-                </div>
-              </s-popup>
+              </div>
             </div>
 
             <!-- -mod快捷键 -->
@@ -183,21 +182,20 @@
                     </div>
                   </div>
                 </horizontalScrollBar>
-                <s-popup align="left">
-                  <s-icon-button slot="trigger" icon="image" class="OO-icon-button"
-                    style="position: relative;left: 15px;border: 5px solid var(--s-color-surface-container-high);transform: scale(1);">
-                    <s-icon type="chevron_down"></s-icon>
-                  </s-icon-button>
-
-                  <div class="OO-box OO-shade-box" style="width: 70vb;height: fit-content;max-height: calc(100vh - 200px);overflow-y: auto;">
+                <s-icon-button icon="image" class="OO-icon-button hotkey-anchor-btn" id="hotkey-picker-button"
+                  style="position: relative;left: 15px;border: 5px solid var(--s-color-surface-container-high);transform: scale(1);"
+                  @click="togglePicker(hotkeyPopupRef)">
+                  <s-icon type="chevron_down"></s-icon>
+                </s-icon-button>
+                <div id="hotkey-picker-popup" popover="auto" ref="hotkeyPopupRef" @beforetoggle="markPickerClosed"
+                  class="OO-box OO-shade-box hotkey-picker-panel"
+                  style="width: 70vb;height: fit-content;max-height: calc(100vh - 200px);overflow-y: auto;">
                     <div v-for="(hotkey, index) in tempModInfo.hotkeys" :key="index" class="hotkey-item OO-setting-bar">
                       <s-text-field :value="hotkey.description" @input="hotkey.description = $event.target.value"
                         style="left: 5px;" />
                       <s-text-field :value="hotkey.key" @change="handleHotkeyInput(hotkey, $event.target.value)" />
                     </div>
-                  </div>
-
-                </s-popup>
+                </div>
               </div>
             </div>
 
@@ -454,9 +452,23 @@ const handleTagChange = (tag) => {
 // vào ô Character rồi đóng bảng chọn.
 const characterList = g_data_vue.characterList;
 const characterPopupRef = useTemplateRef('characterPopupRef');
+const hotkeyPopupRef = useTemplateRef('hotkeyPopupRef');
+// Mở/đóng bảng chọn (popover gốc trình duyệt): bấm nút đảo trạng
+// thái, bấm ra ngoài hoặc Esc trình duyệt tự đóng.
+function togglePicker(panel) {
+  if (!panel) return;
+  if (panel.matches(':popover-open')) panel.hidePopover();
+  // Bấm nút lúc bảng đang mở: trình duyệt đóng bảng ngay khi nhấn
+  // chuột xuống (bấm ra ngoài), sự kiện click đến sau sẽ mở lại nếu
+  // không chặn — vừa đóng trong 300ms thì coi như bấm để đóng.
+  else if (Date.now() - (panel._closedAt || 0) > 300) panel.showPopover();
+}
+function markPickerClosed(event) {
+  if (event.newState === 'closed') event.target._closedAt = Date.now();
+}
 function selectCharacter(name) {
   tempModInfo.value.character = name;
-  if (characterPopupRef.value) characterPopupRef.value.dismiss();
+  if (characterPopupRef.value) characterPopupRef.value.hidePopover();
 }
 
 //-==================== chọn nhóm có sẵn ====================//
@@ -475,7 +487,7 @@ function refreshKnownGroups() {
 watch(() => tempModInfo.value.character, () => refreshKnownGroups());
 function selectGroup(name) {
   tempModInfo.value.group = name;
-  if (groupPopupRef.value) groupPopupRef.value.dismiss();
+  if (groupPopupRef.value) groupPopupRef.value.hidePopover();
 }
 
 const handleHotkeyInput = (hotkey, value) => {
@@ -860,6 +872,27 @@ onMounted(() => {
 
 
 <style scoped>
+/* Menu bám nút gốc trình duyệt: nút là mỏ neo, bảng chọn mở ngay dưới
+   nút căn mép phải, hết chỗ phía dưới tự lật lên trên; bảng phím tắt
+   mở bên trái nút như cũ. Lớp trên cùng nên không còn đè lớp. */
+.character-anchor-btn { anchor-name: --character-btn; }
+.group-anchor-btn { anchor-name: --group-btn; }
+.hotkey-anchor-btn { anchor-name: --hotkey-btn; }
+.character-picker-panel, .group-picker-panel {
+  inset: auto;
+  margin: 4px 0 0 0;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+}
+.character-picker-panel { position-anchor: --character-btn; }
+.group-picker-panel { position-anchor: --group-btn; }
+.hotkey-picker-panel {
+  inset: auto;
+  margin: 0 8px 0 0;
+  position-anchor: --hotkey-btn;
+  position-area: inline-start;
+  position-try-fallbacks: flip-inline;
+}
 .hotkey-container {
   overflow-y: hidden;
   overflow-x: auto;
